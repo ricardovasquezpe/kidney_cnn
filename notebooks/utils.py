@@ -175,3 +175,84 @@ def validate_images(folders):
             })
 
     return results
+
+def list_paired_annotated_images(folders, threshold=95, distance=4):
+    results = []
+
+    for folder in folders:
+        thumbnails = []
+        paths = []
+        hashes = set()
+
+        # Step 1: Exclude exact duplicates
+        for image in sorted(folder.iterdir()):
+            if not image.is_file():
+                continue
+
+            image_hash = hashlib.sha256(image.read_bytes()).hexdigest()
+
+            if image_hash in hashes:
+                continue
+
+            hashes.add(image_hash)
+
+            # Step 2: Generate thumbnails
+            try:
+                with Image.open(image) as img:
+                    thumbnail = img.convert("L").resize((16, 16))
+                    thumbnails.append(np.array(thumbnail, dtype=np.float32))
+                    paths.append(image)
+
+            except OSError:
+                continue
+
+        thumbnails = np.array(thumbnails)
+
+        # Step 3: Compare thumbnails
+        for i in range(len(paths)):
+            differences = np.abs(thumbnails[i + 1:] - thumbnails[i])
+            distances = differences.mean(axis=(1, 2))
+
+            candidates = np.where(distances <= distance)[0]
+
+            # Step 4: Compare original images
+            for candidate in candidates:
+                j = i + 1 + candidate
+
+                with Image.open(paths[i]) as img:
+                    pixels_a = np.array(img.convert("RGB"))
+
+                with Image.open(paths[j]) as img:
+                    pixels_b = np.array(img.convert("RGB"))
+
+                if pixels_a.shape != pixels_b.shape:
+                    continue
+
+                similarity = np.mean(
+                    np.all(pixels_a == pixels_b, axis=2)
+                ) * 100
+
+                # Step 5: Identify pairs
+                if threshold <= similarity < 100:
+
+                    diff = pixels_a.astype(np.int16) - pixels_b.astype(np.int16)
+
+                    # Step 6: Identify possible annotations
+                    brighter_a = np.sum(np.max(diff, axis=2) > 30)
+                    brighter_b = np.sum(np.max(-diff, axis=2) > 30)
+
+                    if brighter_a >= brighter_b:
+                        annotated = paths[i].name
+                        unannotated = paths[j].name
+                    else:
+                        annotated = paths[j].name
+                        unannotated = paths[i].name
+
+                    results.append({
+                        "Folder": folder.name,
+                        "Annotated Image": annotated,
+                        "Unannotated Image": unannotated,
+                        "Similarity (%)": round(similarity, 2)
+                    })
+
+    return results
