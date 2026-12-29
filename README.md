@@ -1,101 +1,93 @@
+# KidneyCNN — Kidney Stone Classification and Localization in Ultrasound
 
-# Kidney Stone Detection and Localization Using Deep Learning
+KidneyCNN is a PyTorch research project that asks two questions about an ultrasound image. Does it contain a kidney stone? If so, where is it? A multi-task convolutional neural network (CNN) predicts a class and a single location. A separate CNN helps identify measurement annotations during dataset preparation.
 
-## Overview
+**V6 made fewer classification errors. V7 localized stones more accurately on average.** On the same internal test split, V6 misclassified 2 of 398 images and V7 misclassified 7. On the 39 images with usable reference coordinates, V7 reduced mean localization error by 8.37 pixels (17.1%) relative to V6.
 
-This research project explores the application of Deep Learning to the automatic detection and localization of kidney stones in ultrasound images.
+This is an exploratory project. It has not been clinically validated for diagnosis.
 
-The proposed approach combines medical image preprocessing, annotation analysis, convolutional neural networks (CNNs), multi-task learning, and model interpretability to investigate the potential of AI-assisted medical image analysis.
+## Internal test results
 
-## Objectives
+The test set contains 73 images labeled `stone` and 325 labeled `normal`. Classification metrics use all 398 images. Localization metrics measure the Euclidean distance from the predicted point to the reference point on a 512 × 512 image. Lower distances are better.
 
-- Analyze and improve the quality of renal ultrasound images.
-- Identify duplicate images and annotation-related biases.
-- Develop a CNN for kidney stone classification and localization.
-- Evaluate model performance using classification and localization metrics.
-- Investigate model interpretability through Grad-CAM.
+| Metric | V4 baseline | V6 | V7 |
+|---|---:|---:|---:|
+| Accuracy | 98.74% | **99.50%** | 98.24% |
+| Sensitivity | **98.63%** | **98.63%** | 95.89% |
+| Specificity | 98.77% | **99.69%** | 98.77% |
+| Balanced accuracy | 98.70% | **99.16%** | 97.33% |
+| False positives | 4 | **1** | 4 |
+| False negatives | **1** | **1** | 3 |
+| Mean localization error | **40.56 px** | 48.94 px | 40.57 px |
+| Median localization error | **33.90 px** | 46.41 px | 38.79 px |
 
-## Methodology
+V7 brought mean localization error back to within 0.01 px of V4. V4 still had the lowest median error. On validation, V6 and V7 both reached 99.75% accuracy, so the difference in test accuracy was not apparent during model selection.
 
-The research pipeline consists of four stages:
+## Dataset and annotation handling
 
-| Stage | Description |
+The classifier uses 2,656 original images after preprocessing. The notebook shuffles each class separately with seed 42 and splits the images approximately 70/15/15.
+
+| Split | Normal | Stone | Total | Stone images with usable coordinates |
+|---|---:|---:|---:|---:|
+| Training | 1,516 | 343 | 1,859 | 195 |
+| Validation | 325 | 74 | 399 | 48 |
+| Test | 325 | 73 | 398 | 39 |
+| **Total** | **2,166** | **490** | **2,656** | **282** |
+
+The kidney classifier receives normal images and stone images labeled as unannotated. For example, `Stone_2804_non_annoted.JPG` is an input, while `Stone_2804_annoted.JPG` supplies a reference for localization. The filenames follow the spelling used in the notebooks.
+
+Of the 343 stone training images, 198 have an annotated counterpart and 145 are unpaired. The pipeline estimates a marker center from the median coordinates of changed pixels after excluding peripheral regions. It filters out widely dispersed differences and points inside the masked margins. All 343 images contribute to classification, and 195 also contribute to localization.
+
+## Model and training
+
+The preprocessing pipeline converts images to grayscale, masks 80 pixels on each side and standardizes each image to zero mean and unit standard deviation. Three convolutional blocks with 16, 32 and 64 filters feed two prediction heads. One predicts the class and the other estimates normalized x and y coordinates.
+
+Training combines weighted cross-entropy for classification with five times the mean squared error for localization. Only samples with usable coordinates contribute to the second term. The notebook trains for 20 epochs with batches of 16 and saves the checkpoint with the highest validation balanced accuracy. Lower validation localization error breaks ties.
+
+### Augmentation experiment
+
+Each epoch includes the original images and randomly transformed copies generated in memory. Rotation (±10°), scaling (0.95–1.05) and translation (±5%) also transform the reference coordinates. The notebook recalculates class weights from the resulting sample counts. Validation and test images receive no random augmentation.
+
+| Version | Samples per normal image | Samples per stone image | Training samples per epoch |
+|---|---:|---:|---:|
+| V6 | 1 original + 1 variant | 1 original + 1 variant | 3,718 |
+| V7 | 1 original + 1 variant | 1 original + 7 variants | 5,776 |
+
+V7 increases the number of training examples per epoch while keeping the same 343 original stone images. The comparison reflects both the change in sampling and the recalculated class weights.
+
+## Notebook workflow
+
+| Notebook | Purpose |
 |---|---|
-| 1. Image Validation | Image integrity, duplicate detection, brightness, contrast, and sharpness analysis. |
-| 2. Image Processing | Duplicate removal, annotation pairing, and image clustering. |
-| 3. Annotation Classification | CNN-based identification of annotated and unannotated ultrasound images. |
-| 4. Kidney Stone Classification and Localization | Multi-task CNN training, evaluation, and visual interpretation. |
+| [01 · Validate images](notebooks/01_validate_images.ipynb) | Check file integrity, inspect samples, identify duplicates and compare brightness, contrast and sharpness. |
+| [02 · Process images](notebooks/02_process_images.ipynb) | Remove duplicates, pair annotated and unannotated images, and cluster remaining images by appearance. |
+| [03 · Annotation classifier](notebooks/03_annotation_classifier.ipynb) | Train a separate CNN to identify measurement annotations. It classified 115 of 116 internal test images correctly (99.14%). |
+| [04 · Kidney classifier](notebooks/04_kidney_classifier.ipynb) | Prepare the splits, train the multi-task CNN, evaluate both outputs and inspect Grad-CAM maps. |
 
-## Model Architecture
+Shared image-processing functions live in [utils.py](notebooks/utils.py).
 
-A custom multi-task convolutional neural network was developed using PyTorch.
+## Running locally
 
-The architecture consists of a shared feature extraction backbone and two independent prediction heads:
+From the repository root on macOS or Linux, create a virtual environment and install the [pinned dependencies](requirements.txt).
 
-- Classification head: predicts the presence or absence of kidney stones.
-- Localization head: estimates the spatial coordinates of a kidney stone.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
 
-The training strategy combines weighted cross-entropy loss for classification and mean squared error loss for localization.
+1. Supply your own dataset under `dataset/normal/` and `dataset/stone/`. The images are excluded from Git. Optional images for manual prediction go in `dataset/real/`.
+2. Open the notebooks in VS Code, select the virtual environment as the kernel and use `notebooks/` as the working directory. The training code uses Apple MPS when available and otherwise runs on CPU.
+3. Follow the notebooks in order for raw data. **Work on a copy.** Notebooks 02 and 03 include cells that permanently delete duplicates or rename files. For an already prepared dataset with the expected filenames, start at notebook 04.
+4. Check `model_path` before training. The current experiment saves `kidney_cnn_v7.pth` in the notebook directory. Choose a new filename to preserve an existing checkpoint. The repository includes [V4 weights](notebooks/kidney_cnn_v4.pth). V6 and V7 checkpoints are local training outputs.
 
-## Experimental Results
+## Interpretation and limitations
 
-The kidney stone classifier achieved the following results on an internal test set of 398 ultrasound images:
-
-| Metric | Result |
-|---|---:|
-| Accuracy | 98.74% |
-| Sensitivity | 98.63% |
-| Specificity | 98.77% |
-| Balanced Accuracy | 98.70% |
-| Mean Localization Error | 40.56 px |
-| Median Localization Error | 33.90 px |
-
-Localization performance was evaluated on 39 test images with available reference coordinates.
-
-The auxiliary annotation classifier achieved an accuracy of 99.14% on 116 test images.
-
-## Model Interpretability
-
-Gradient-weighted Class Activation Mapping (Grad-CAM) was applied to visualize the image regions contributing to the model's classification decisions.
-
-Predicted localization coordinates were also compared against reference annotations to investigate spatial prediction performance.
-
-## Repository Structure
-
-- `notebooks/01_validate_images.ipynb` — Exploratory data analysis and image validation.
-- `notebooks/02_process_images.ipynb` — Image cleaning and preprocessing.
-- `notebooks/03_annotation_classifier.ipynb` — Annotation classification model.
-- `notebooks/04_kidney_classifier.ipynb` — Kidney stone classification, localization, and evaluation.
-- `notebooks/utils.py` — Image processing utilities.
-- `notebooks/annotation_cnn.pth` — Annotation classifier weights.
-- `notebooks/kidney_cnn_v4.pth` — Evaluated kidney stone classifier weights.
-
-## Technologies
-
-- Python
-- PyTorch
-- Torchvision
-- OpenCV
-- NumPy
-- Pandas
-- Scikit-learn
-- Matplotlib
-- Jupyter Notebook
-
-## Limitations and Future Work
-
-- Evaluation using independent external datasets.
-- Patient-level validation and assessment of potential data leakage.
-- Clinical review of localization predictions.
-- Comparison with established CNN architectures.
-- Further investigation of dataset bias and model generalization.
-
-This project is intended for exploratory research purposes and is not a clinically validated diagnostic tool.
+- Grad-CAM highlights regions associated with the classification score. The localization head produces a separate point prediction. Some maps highlight image borders or scanner markings, so high accuracy alone cannot establish that the classifier uses stone features.
+- Reference points are estimates derived from image differences. A single point cannot represent multiple stones. The 39 test references have not undergone independent clinical review.
+- Splitting by image leaves potential overlap between patients or studies. Repeated comparisons on the same test set also limit conclusions about generalization. A stronger evaluation would use a fresh, patient-separated external dataset.
+- The optional `predict_images` cell currently blurs 65 pixels on each side, while training and internal evaluation mask 80 pixels. Align these preprocessing steps before comparing predictions on new images with the reported results.
 
 ## Author
 
-Ricardo Edgar Vásquez Pérez
-
-Software Engineer | Technical Lead | Artificial Intelligence Research Interests
-
-[Personal Website](https://ricardovasquezpe.github.io/)
+Ricardo Edgar Vásquez Pérez · Software Engineer and Technical Lead · [Personal website](https://ricardovasquezpe.github.io/)
