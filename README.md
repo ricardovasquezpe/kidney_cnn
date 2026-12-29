@@ -79,7 +79,7 @@ python -m pip install -r requirements.txt
 1. Supply your own dataset under `dataset/normal/` and `dataset/stone/`. The images are excluded from Git. Optional images for manual prediction go in `dataset/real/`.
 2. Open the notebooks in VS Code, select the virtual environment as the kernel and use `notebooks/` as the working directory. The training code uses Apple MPS when available and otherwise runs on CPU.
 3. Follow the notebooks in order for raw data. **Work on a copy.** Notebooks 02 and 03 include cells that permanently delete duplicates or rename files. For an already prepared dataset with the expected filenames, start at notebook 04.
-4. Check `model_path` before training. The current experiment saves `kidney_cnn_v7.pth` in the notebook directory. Choose a new filename to preserve an existing checkpoint. The repository includes [V4 weights](notebooks/kidney_cnn_v4.pth). V6 and V7 checkpoints are local training outputs.
+4. Trained weights live in [models/](models/). Notebook 03 reads and writes [annotation_cnn.pth](models/annotation_cnn.pth). Notebook 04 defaults to [kidney_cnn_v8.pth](models/kidney_cnn_v8.pth). Set `model_path` to another checkpoint, such as `Path("../models/kidney_cnn_v6.pth")`, to evaluate that version. Choose a new filename before training to preserve existing weights.
 
 ## Interpretation and limitations
 
