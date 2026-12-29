@@ -1,6 +1,7 @@
 import hashlib
 from PIL import Image
 import numpy as np
+import cv2
 
 def count_images(folders):
     results = []
@@ -256,3 +257,51 @@ def list_paired_annotated_images(folders, threshold=95, distance=4):
                     })
 
     return results
+
+def apply_ultrasound_mask(pixels):
+    # Step 1: Reduce noise
+    blurred = cv2.GaussianBlur(pixels, (7, 7), 0)
+
+    # Step 2: Separate content from black background
+    _, binary = cv2.threshold(
+        blurred, 10, 255, cv2.THRESH_BINARY
+    )
+
+    # Step 3: Remove small external elements
+    kernel = np.ones((7, 7), np.uint8)
+    binary = cv2.morphologyEx(
+        binary, cv2.MORPH_OPEN, kernel
+    )
+
+    # Step 4: Detect contours
+    contours, _ = cv2.findContours(
+        binary,
+        cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_SIMPLE
+    )
+
+    if not contours:
+        raise ValueError("No ultrasound region detected")
+
+    # Step 5: Combine large regions
+    large_contours = [
+        contour for contour in contours
+        if cv2.contourArea(contour) >= 0.02 * pixels.size
+    ]
+
+    contour = cv2.convexHull(
+        np.vstack(large_contours)
+        if large_contours
+        else max(contours, key=cv2.contourArea)
+    )
+
+    # Step 6: Create mask
+    mask = np.zeros_like(pixels)
+    cv2.drawContours(mask, [contour], -1, 255, -1)
+
+    # Step 7: Apply mask
+    processed = cv2.bitwise_and(
+        pixels, pixels, mask=mask
+    )
+
+    return processed, mask
