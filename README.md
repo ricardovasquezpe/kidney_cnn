@@ -139,8 +139,6 @@ dataset/
 
 To evaluate saved weights, run Steps 0–2. In notebooks 04 and 05, run only the function definitions in Step 3. Then run the test cell in Step 4. In notebook 03, skip training and run the `test_model` cell. Before retraining, change `annotation_model_path` in 03 or `model_path` in 04 and 05 to avoid overwriting the saved weights.
 
-The current notebook settings differ from two saved runs. Notebook 04 sets `roi_size = 128`, while the saved V14 used 64. Notebook 05 sets `epochs = 40`, while the saved V5 trained for 80 epochs and kept the weights from epoch 75.
-
 ## Author
 
 [Ricardo Edgar Vásquez Pérez](https://ricardovasquezpe.github.io/) · Software Engineer and Technical Lead
